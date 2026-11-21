@@ -17,7 +17,8 @@ const categories = [
   'toilets & accessories',
   'waste pipes & Fittings',
   'general plumbing Items',
-  'modern taps and sinks'
+  'modern taps and sinks',
+  'Electrical Equipment'
 ];
 
 // Enhanced location-based keywords for comprehensive local SEO.

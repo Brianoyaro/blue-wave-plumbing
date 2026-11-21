@@ -245,6 +245,7 @@ const ItemUpdate = () => {
             <option value="modern taps and sinks">modern taps and sinks</option>
             <option value="General Items">General Items</option>
             <option value="Waste pipes & Fittings">Waste pipes & Fittings</option>
+            <option value="Electrical Equipment">Electrical Equipment</option>
           </select>
         </div>
 

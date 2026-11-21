@@ -102,6 +102,9 @@ function ItemList() {
                 </Link>
               </div>
             )}
+            {cat.items.length === 0 && (
+              <p className="text-sm text-gray-600">No items in this category yet.</p>
+            )}
           </div>
         ))}
 

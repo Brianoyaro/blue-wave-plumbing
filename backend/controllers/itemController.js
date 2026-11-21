@@ -1,5 +1,6 @@
 const Item = require("../models/Item");
 const cloudinary = require("cloudinary").v2;
+const ADDITIONAL_CATEGORIES = ["Electrical Equipment"];
 
 // ------------------ GET ALL (Grouped by Category or Full Category View) ------------------
 exports.getItems = async (req, res) => {
@@ -35,6 +36,13 @@ exports.getItems = async (req, res) => {
         },
       },
     ]);
+
+    for (const category of ADDITIONAL_CATEGORIES) {
+      const matchesSearch = !search || category.toLowerCase().includes(search.toLowerCase());
+      if (matchesSearch && !items.some(item => item.category === category)) {
+        items.push({ category, items: [] });
+      }
+    }
 
     res.json(items);
   } catch (err) {

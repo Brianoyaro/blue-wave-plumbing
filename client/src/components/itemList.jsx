@@ -138,6 +138,13 @@ function ItemList() {
                 </Link>
               </div>
             )}
+            {cat.items.length === 0 && (
+              <div className="mt-4 text-right">
+                <Link to={`/category/${encodeURIComponent(cat.category)}`} className="text-blue-600 hover:underline font-medium">
+                  Browse {cat.category}
+                </Link>
+              </div>
+            )}
           </div>
         ))}
         {categories.length === 0 && (

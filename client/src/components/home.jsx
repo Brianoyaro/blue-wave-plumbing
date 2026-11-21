@@ -11,7 +11,7 @@ function Home() {
           Bluewave Plumbers - Rongai, Nairobi
         </h1>
         <p className="text-lg text-gray-600 mb-8 max-w-3xl mx-auto leading-relaxed">
-          Your trusted source for quality plumbing materials in Rongai, Nairobi. We specialize in <span className="font-semibold text-blue-600">PPR pipes & fittings</span>, <span className="font-semibold text-blue-600">GI pipes & fittings</span>, <span className="font-semibold text-blue-600">HDPE pipes & fittings</span>, <span className="font-semibold text-blue-600">gutters & accessories</span>, <span className="font-semibold text-blue-600">toilets & accessories</span>, and all plumbing supplies. Quality products at pocket-friendly prices!
+          Your trusted source for quality plumbing materials and electrical equipment in Rongai, Nairobi. We specialize in <span className="font-semibold text-blue-600">PPR pipes & fittings</span>, <span className="font-semibold text-blue-600">GI pipes & fittings</span>, <span className="font-semibold text-blue-600">HDPE pipes & fittings</span>, <span className="font-semibold text-blue-600">gutters & accessories</span>, <span className="font-semibold text-blue-600">toilets & accessories</span>, and electrical equipment. Quality products at pocket-friendly prices!
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
           <Link
@@ -32,7 +32,7 @@ function Home() {
       {/* Categories Section */}
       <section className="py-12">
         <h2 className="text-3xl font-semibold text-gray-800 text-center mb-10">
-          Our Plumbing Materials Categories
+          Our Product Categories
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           <Link to="/category/PPR pipes & PPR fittings" className="rounded-2xl shadow-md hover:shadow-lg transition overflow-hidden bg-white cursor-pointer">
@@ -92,10 +92,18 @@ function Home() {
           </Link>
           
           <Link to="/category/modern taps and sinks" className="rounded-2xl shadow-md hover:shadow-lg transition overflow-hidden bg-white cursor-pointer">
-            <img src="/bluewaves/taps-sinks.jpeg" alt="modern taps and sinks" className="w-full h-48 object-cover" />
+            <img src="/bluewaves/taps-sinks.webp" alt="modern taps and sinks" className="w-full h-48 object-cover" />
             <div className="p-6">
               <h3 className="text-xl font-semibold text-blue-900 mb-2">Modern Taps & Sinks</h3>
               <p className="text-gray-600">Contemporary taps and sinks for modern bathrooms and kitchens with premium finishes.</p>
+            </div>
+          </Link>
+
+          <Link to="/category/Electrical Equipment" className="rounded-2xl shadow-md hover:shadow-lg transition overflow-hidden bg-white cursor-pointer">
+            <img src="/bluewaves/electrical-equipments.jpg" alt="Electrical equipment" className="w-full h-48 object-cover" />
+            <div className="p-6">
+              <h3 className="text-xl font-semibold text-blue-900 mb-2">Electrical Equipment</h3>
+              <p className="text-gray-600">Browse our electrical equipment category and see the products currently available.</p>
             </div>
           </Link>
         </div>
