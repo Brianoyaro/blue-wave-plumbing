@@ -120,7 +120,7 @@ function ItemList() {
                     <h3 className="text-sm sm:text-lg md:text-xl font-semibold text-blue-900 group-hover:text-blue-700 transition-colors mb-1 sm:mb-2 line-clamp-2">
                       {item.name}
                     </h3>
-                    <p className="text-gray-600 text-xs sm:text-sm line-clamp-2 mb-2 sm:mb-0 md:block hidden">{item.description}</p>
+                    <p className="text-gray-600 text-xs sm:text-sm line-clamp-2 mb-2 sm:mb-0 md:block hidden">{item.description.slice(0, 100)}...</p>
                     <div className="mt-2 sm:mt-4 flex items-center text-blue-600 font-medium text-xs sm:text-sm">
                       <span>View Details</span>
                       <svg className="w-3 h-3 sm:w-4 sm:h-4 ml-1 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
