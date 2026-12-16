@@ -10,6 +10,7 @@ import ItemUpdate from "./components/itemUpdate";
 import ItemUpload from "./components/itemUpload";
 import CategoryPage from "./components/categoryPage";
 import QuotationForm  from "./components/QuotationForm"
+import DeliveryNotes from "./components/DeliveryNotes";
 
 function App() {
 
@@ -41,6 +42,7 @@ function App() {
             <Route path="/upload" element={<ItemUpload />} />
             <Route path="/category/:category" element={<CategoryPage />} />
             <Route path="/quote" element={<QuotationForm />} />
+            <Route path="/delivery-notes" element={<DeliveryNotes />} />
           </Routes>
         </main>
       </div>

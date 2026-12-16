@@ -2,8 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
-
-const STORAGE_KEY = "bluewave_quotation_draft_v1";
+import { quotationService } from "../services/quotationService";
 
 const COMPANY = {
   name: "BLUEWAVE",
@@ -49,30 +48,6 @@ const createDefaultValues = () => ({
   items: [{ ...defaultItem }],
 });
 
-function loadInitialValues() {
-  const defaults = createDefaultValues();
-  if (typeof window === "undefined") return defaults;
-
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (!saved) return defaults;
-    const parsed = JSON.parse(saved);
-    if (!parsed || typeof parsed !== "object") return defaults;
-
-    return {
-      ...defaults,
-      ...parsed,
-      items:
-        Array.isArray(parsed.items) && parsed.items.length
-          ? parsed.items.map((item) => ({ ...defaultItem, ...item }))
-          : [{ ...defaultItem }],
-    };
-  } catch (error) {
-    console.warn("Could not restore quotation draft:", error);
-    return defaults;
-  }
-}
-
 function formatCurrency(value) {
   return new Intl.NumberFormat("en-KE", {
     minimumFractionDigits: 2,
@@ -93,6 +68,10 @@ function formatDate(dateString) {
 
 function calculateItemAmount(item) {
   return (Number(item?.quantity) || 0) * (Number(item?.rate) || 0);
+}
+
+function toDateInputValue(value) {
+  return value ? new Date(value).toISOString().slice(0, 10) : "";
 }
 
 /**
@@ -140,14 +119,14 @@ function parseQuotationText(text) {
 
 export default function QuotationForm() {
   const previewRef = useRef(null);
-  const skipNextAutosave = useRef(false);
-  const [draftStatus, setDraftStatus] = useState("Draft restored from this browser when available.");
+  const [draftStatus, setDraftStatus] = useState("Create or select a quotation.");
   const [quotationText, setQuotationText] = useState("");
   const [parseMessage, setParseMessage] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
-
-  const initialValuesRef = useRef(null);
-  if (!initialValuesRef.current) initialValuesRef.current = loadInitialValues();
+  const [isSaving, setIsSaving] = useState(false);
+  const [quotations, setQuotations] = useState([]);
+  const [editingQuotationId, setEditingQuotationId] = useState(null);
+  const [loadError, setLoadError] = useState("");
 
   const {
     register,
@@ -156,9 +135,9 @@ export default function QuotationForm() {
     setValue,
     getValues,
     reset,
-    formState: { errors, isDirty },
+    formState: { errors },
   } = useForm({
-    defaultValues: initialValuesRef.current,
+    defaultValues: createDefaultValues(),
     mode: "onChange",
   });
 
@@ -182,31 +161,20 @@ export default function QuotationForm() {
   const taxAmount = taxableAmount * (Math.max(0, Number(formData?.taxRate) || 0) / 100);
   const total = taxableAmount + taxAmount;
 
-  // Persist the complete form, including dynamically added line items.
   useEffect(() => {
-    if (typeof window === "undefined") return undefined;
+    let active = true;
+    quotationService.getAll()
+      .then(({ quotations: records = [] }) => {
+        if (active) setQuotations(records);
+      })
+      .catch((error) => {
+        if (active) setLoadError(error.message);
+      });
 
-    if (skipNextAutosave.current) {
-      skipNextAutosave.current = false;
-      return undefined;
-    }
-
-    setDraftStatus("Saving draft…");
-    const timeoutId = window.setTimeout(() => {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(formData));
-        setDraftStatus(`Draft saved at ${new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        })}`);
-      } catch (error) {
-        console.error("Could not save quotation draft:", error);
-        setDraftStatus("Draft could not be saved. Check browser storage.");
-      }
-    }, 350);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [formData]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const addItem = () => append({ ...defaultItem });
 
@@ -250,18 +218,12 @@ export default function QuotationForm() {
     );
   };
 
-  const clearDraftAndReset = () => {
-    const freshValues = createDefaultValues();
-    skipNextAutosave.current = true;
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch (error) {
-      console.warn("Could not clear quotation draft:", error);
-    }
-    reset(freshValues);
+  const resetQuotationForm = (status) => {
+    reset(createDefaultValues());
+    setEditingQuotationId(null);
     setQuotationText("");
     setParseMessage("");
-    setDraftStatus("Quotation generated. Draft cleared.");
+    setDraftStatus(status);
   };
 
   const downloadPDF = async () => {
@@ -324,13 +286,12 @@ export default function QuotationForm() {
         .replace(/[^a-zA-Z0-9_-]/g, "-");
       pdf.save(`quotation-${quotationNumber}.pdf`);
 
-      // Clear only after the PDF generation/save call succeeds.
-      clearDraftAndReset();
+      resetQuotationForm("Quotation saved and PDF generated.");
       return true;
     } catch (error) {
       console.error("Failed to generate PDF:", error);
-      setDraftStatus("PDF generation failed. Your draft has been kept.");
-      window.alert("Unable to generate the quotation PDF. Your draft has been kept; please try again.");
+      setDraftStatus("PDF generation failed. The saved quotation remains available.");
+      window.alert("Unable to generate the quotation PDF. The saved quotation remains available; please try again.");
       return false;
     } finally {
       setIsGenerating(false);
@@ -356,17 +317,118 @@ export default function QuotationForm() {
       return;
     }
 
-    await downloadPDF();
+    try {
+      await persistQuotation(values);
+      await downloadPDF();
+    } catch (error) {
+      console.error("Could not save quotation:", error);
+      setDraftStatus(`Quotation could not be saved: ${error.message}`);
+      window.alert(`Unable to save the quotation: ${error.message}`);
+    }
   };
 
-  const discardDraft = () => {
+  const persistQuotation = async (values) => {
+    setIsSaving(true);
+    setDraftStatus("Saving quotation…");
+    try {
+      const payload = {
+        quotationNumber: values.quotationNumber,
+        date: values.date,
+        validUntil: values.validUntil || null,
+        customerName: values.customerName,
+        customerId: values.customerId,
+        preparedBy: values.preparedBy,
+        paymentTerms: values.paymentTerms,
+        discount: Number(values.discount) || 0,
+        taxRate: Number(values.taxRate) || 0,
+        notes: values.notes,
+        items: values.items
+          .filter((item) => String(item.description || "").trim())
+          .map((item) => ({
+            description: item.description.trim(),
+            quantity: Number(item.quantity),
+            unit: item.unit || "Pcs",
+            rate: Number(item.rate),
+          })),
+      };
+      const response = editingQuotationId
+        ? await quotationService.update(editingQuotationId, payload)
+        : await quotationService.create(payload);
+      const quotation = response.quotation;
+      setEditingQuotationId(quotation._id);
+      setQuotations((records) => [
+        quotation,
+        ...records.filter((record) => record._id !== quotation._id),
+      ]);
+      setDraftStatus(`Quotation ${quotation.quotationNumber} saved.`);
+      return quotation;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const saveQuotation = async (values) => {
+    const hasValidItem = (values.items || []).some(
+      (item) =>
+        String(item.description || "").trim() &&
+        Number(item.quantity) > 0 &&
+        Number(item.rate) >= 0 &&
+        item.rate !== ""
+    );
+    if (!hasValidItem) {
+      window.alert("Add at least one line item with a description, quantity, and rate.");
+      return;
+    }
+    if (values.validUntil && values.date && values.validUntil < values.date) {
+      window.alert("The validity date cannot be earlier than the quotation date.");
+      return;
+    }
+
+    try {
+      await persistQuotation(values);
+    } catch (error) {
+      console.error("Could not save quotation:", error);
+      setDraftStatus(`Quotation could not be saved: ${error.message}`);
+      window.alert(`Unable to save the quotation: ${error.message}`);
+    }
+  };
+
+  const editQuotation = (quotation) => {
+    if (quotation.status === "issued") {
+      setDraftStatus("Issued quotations cannot be edited.");
+      return;
+    }
+    reset({
+      ...createDefaultValues(),
+      ...quotation,
+      date: toDateInputValue(quotation.date),
+      validUntil: toDateInputValue(quotation.validUntil),
+      items: quotation.items.map((item) => ({ ...defaultItem, ...item })),
+    });
+    setEditingQuotationId(quotation._id);
+    setDraftStatus(`Editing quotation ${quotation.quotationNumber}.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const deleteQuotation = async (quotation) => {
     const confirmed = window.confirm(
-      "Discard this quotation draft and clear all entered details? This cannot be undone."
+      `Delete quotation ${quotation.quotationNumber}? This cannot be undone.`
     );
     if (!confirmed) return;
 
-    clearDraftAndReset();
-    setDraftStatus("Draft discarded.");
+    try {
+      await quotationService.delete(quotation._id);
+      setQuotations((records) => records.filter((record) => record._id !== quotation._id));
+      if (editingQuotationId === quotation._id) {
+        resetQuotationForm("Quotation deleted.");
+      } else {
+        setDraftStatus(`Quotation ${quotation.quotationNumber} deleted.`);
+      }
+    } catch (error) {
+      console.error("Could not delete quotation:", error);
+      setDraftStatus(`Quotation could not be deleted: ${error.message}`);
+      window.alert(`Unable to delete the quotation: ${error.message}`);
+    }
   };
 
   return (
@@ -376,7 +438,7 @@ export default function QuotationForm() {
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Create Quotation</h1>
             <p className="mt-1 text-sm text-gray-600">
-              Enter the details, review the live preview, then generate a PDF.
+              Save quotations to the database, edit existing drafts, or generate a PDF.
             </p>
             <p className="mt-2 text-xs text-gray-500" aria-live="polite">
               {draftStatus}
@@ -384,12 +446,47 @@ export default function QuotationForm() {
           </div>
           <button
             type="button"
-            onClick={discardDraft}
-            className="rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+            onClick={() => resetQuotationForm("Ready to create a new quotation.")}
+            className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
-            Discard draft
+            New quotation
           </button>
         </header>
+
+        <section className="mb-8 rounded-xl bg-white p-5 shadow-sm">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-gray-900">Saved quotations</h2>
+            <span className="text-sm text-gray-500">{quotations.length} record{quotations.length === 1 ? "" : "s"}</span>
+          </div>
+          {loadError && <p className="mb-3 text-sm text-red-700">Could not load quotations: {loadError}</p>}
+          {quotations.length === 0 ? (
+            <p className="text-sm text-gray-500">No quotations have been saved yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left text-sm">
+                <thead className="border-b text-xs uppercase text-gray-500">
+                  <tr><th className="py-2 pr-3">Number</th><th className="py-2 pr-3">Customer</th><th className="py-2 pr-3">Date</th><th className="py-2 pr-3">Status</th><th className="py-2">Actions</th></tr>
+                </thead>
+                <tbody>
+                  {quotations.map((quotation) => (
+                    <tr key={quotation._id} className="border-b last:border-0">
+                      <td className="py-3 pr-3 font-medium">{quotation.quotationNumber}</td>
+                      <td className="py-3 pr-3">{quotation.customerName}</td>
+                      <td className="py-3 pr-3">{formatDate(toDateInputValue(quotation.date))}</td>
+                      <td className="py-3 pr-3 capitalize">{quotation.status}</td>
+                      <td className="py-3">
+                        <div className="flex gap-3">
+                          <button type="button" onClick={() => editQuotation(quotation)} disabled={quotation.status === "issued"} className="font-medium text-blue-700 disabled:text-gray-400">Edit</button>
+                          <button type="button" onClick={() => deleteQuotation(quotation)} className="font-medium text-red-700">Delete</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         <div className="grid grid-cols-1 gap-8 xl:grid-cols-[460px_minmax(0,1fr)]">
           <div className="space-y-6">
@@ -694,13 +791,23 @@ export default function QuotationForm() {
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={isGenerating}
-                className="mt-6 w-full rounded-md bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {isGenerating ? "Generating PDF…" : "Generate quotation PDF"}
-              </button>
+              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={isSaving || isGenerating}
+                  onClick={handleSubmit(saveQuotation)}
+                  className="w-full rounded-md border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isSaving ? "Saving…" : editingQuotationId ? "Save changes" : "Save quotation"}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving || isGenerating}
+                  className="w-full rounded-md bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isGenerating ? "Generating PDF…" : "Save and generate PDF"}
+                </button>
+              </div>
             </form>
           </div>
 
@@ -712,9 +819,9 @@ export default function QuotationForm() {
               </div>
               <button
                 type="button"
-                disabled={isGenerating}
+                disabled={isSaving || isGenerating}
                 onClick={handleSubmit(onSubmit)}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isGenerating ? "Generating…" : "Generate PDF"}
               </button>
