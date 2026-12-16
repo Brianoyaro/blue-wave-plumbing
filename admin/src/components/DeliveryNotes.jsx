@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import jsPDF from "jspdf";
 import { deliveryNoteService } from "../services/deliveryNoteService";
 import { quotationService } from "../services/quotationService";
+
+const COMPANY = {
+  name: "BLUEWAVE PLUMBERS",
+  address: "Maasai Lodge Rd, Next to NIBS, Rongai",
+  phone: "(+254) 797-965-768",
+};
 
 const makeDeliveryNoteNumber = () => {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -20,6 +27,142 @@ const createEmptyNote = () => ({
 });
 
 const dateInputValue = (value) => (value ? new Date(value).toISOString().slice(0, 10) : "");
+
+const formatPdfDate = (value) => {
+  if (!value) return "—";
+  const date = new Date(`${dateInputValue(value)}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+};
+
+const downloadDeliveryNotePdf = (note) => {
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = 210;
+  const margin = 14;
+  const right = pageWidth - margin;
+  const contentWidth = right - margin;
+  let y = 16;
+
+  const drawItemsHeader = () => {
+    pdf.setFillColor(238, 238, 238);
+    pdf.rect(margin, y, contentWidth, 9, "F");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+    pdf.text("DESCRIPTION", margin + 2, y + 6);
+    pdf.text("QTY", 153, y + 6, { align: "right" });
+    pdf.text("UNIT", right - 2, y + 6, { align: "right" });
+    y += 9;
+  };
+
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(17);
+  pdf.text(COMPANY.name, margin, y);
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(8);
+  pdf.text(COMPANY.address, margin, y + 6);
+  pdf.text(`Phone: ${COMPANY.phone}`, margin, y + 10);
+
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(20);
+  pdf.text("DELIVERY NOTE", right, y + 1, { align: "right" });
+  pdf.setFontSize(9);
+  pdf.text(`No. ${note.deliveryNoteNumber || "—"}`, right, y + 8, { align: "right" });
+  pdf.line(margin, y + 15, right, y + 15);
+  y += 22;
+
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(9);
+  pdf.text("DATE", margin, y);
+  pdf.text("QUOTATION", 108, y);
+  pdf.setFont("helvetica", "normal");
+  pdf.text(formatPdfDate(note.date), margin, y + 5);
+  pdf.text(note.quotationNumber || "—", 108, y + 5);
+  y += 14;
+
+  pdf.setFont("helvetica", "bold");
+  pdf.text("DELIVER TO", margin, y);
+  pdf.text("PREPARED BY", 108, y);
+  pdf.setFont("helvetica", "normal");
+  pdf.text(pdf.splitTextToSize(note.deliverTo || "—", 82), margin, y + 5);
+  pdf.text(pdf.splitTextToSize(note.preparedBy || "—", 82), 108, y + 5);
+  y += 18;
+
+  drawItemsHeader();
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(9);
+  (note.items || []).forEach((item) => {
+    const descriptionLines = pdf.splitTextToSize(item.description || "—", 120);
+    const rowHeight = Math.max(8, descriptionLines.length * 4.5 + 2);
+    if (y + rowHeight > 275) {
+      pdf.addPage();
+      y = 18;
+      drawItemsHeader();
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+    }
+
+    pdf.text(descriptionLines, margin + 2, y + 5);
+    pdf.text(String(item.quantity ?? "—"), 153, y + 5, { align: "right" });
+    pdf.text(item.unit || "—", right - 2, y + 5, { align: "right" });
+    pdf.setDrawColor(220, 220, 220);
+    pdf.line(margin, y + rowHeight, right, y + rowHeight);
+    y += rowHeight;
+  });
+
+  const notesLines = pdf.splitTextToSize(note.notes || "—", contentWidth);
+  if (y + 14 + notesLines.length * 4.5 > 275) {
+    pdf.addPage();
+    y = 18;
+  } else {
+    y += 8;
+  }
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(9);
+  pdf.text("NOTES", margin, y);
+  pdf.setFont("helvetica", "normal");
+  pdf.text(notesLines, margin, y + 5);
+  y += 10 + notesLines.length * 4.5;
+
+  if (y + 35 > 275) {
+    pdf.addPage();
+    y = 18;
+  }
+  const signers = [
+    ["PREPARED BY", note.preparedBy, ""],
+    ["DELIVERED BY", note.deliveredBy?.name, note.deliveredBy?.date],
+    ["RECEIVED BY", note.receivedBy?.name, note.receivedBy?.date],
+  ];
+  const signerWidth = contentWidth / signers.length;
+  signers.forEach(([label, name, date], index) => {
+    const x = margin + index * signerWidth;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(8);
+    pdf.text(label, x, y);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.text(pdf.splitTextToSize(name || "________________", signerWidth - 8), x, y + 6);
+    pdf.text(`Date: ${formatPdfDate(date)}`, x, y + 13);
+    const signature = signers[index][0] === "DELIVERED BY"
+      ? note.deliveredBy?.signature
+      : signers[index][0] === "RECEIVED BY"
+        ? note.receivedBy?.signature
+        : "";
+    pdf.text(`Signature: ${signature || "________________"}`, x, y + 20);
+  });
+
+  const pageCount = pdf.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    pdf.setPage(page);
+    pdf.setFontSize(8);
+    pdf.setTextColor(120);
+    pdf.text(`Page ${page} of ${pageCount}`, right, 289, { align: "right" });
+  }
+
+  const filename = String(note.deliveryNoteNumber || "delivery-note")
+    .replace(/[^a-zA-Z0-9_-]/g, "-");
+  pdf.save(`delivery-note-${filename}.pdf`);
+};
 
 export default function DeliveryNotes() {
   const [deliveryNotes, setDeliveryNotes] = useState([]);
@@ -86,6 +229,7 @@ export default function DeliveryNotes() {
     setFormData({
       deliveryNoteNumber: note.deliveryNoteNumber,
       date: dateInputValue(note.date),
+      quotationNumber: note.quotationNumber,
       deliverTo: note.deliverTo,
       preparedBy: note.preparedBy,
       items: (note.items || []).map((item) => ({
@@ -157,6 +301,35 @@ export default function DeliveryNotes() {
     }
   };
 
+  const downloadCurrentNote = () => {
+    if (
+      !formData.deliveryNoteNumber.trim() ||
+      !formData.deliverTo.trim() ||
+      !formData.preparedBy.trim() ||
+      !formData.items.length
+    ) {
+      setMessage("Complete the delivery note details and add items before downloading.");
+      return;
+    }
+
+    if (!editingId && !selectedQuotationId) {
+      setMessage("Select a quotation before downloading the delivery note.");
+      return;
+    }
+
+    const quotation = quotations.find((record) => record._id === selectedQuotationId);
+    try {
+      downloadDeliveryNotePdf({
+        ...formData,
+        quotationNumber: formData.quotationNumber || quotation?.quotationNumber,
+      });
+      setMessage("Delivery note PDF downloaded.");
+    } catch (error) {
+      console.error("Could not generate delivery note PDF:", error);
+      setMessage(`Delivery note PDF could not be generated: ${error.message}`);
+    }
+  };
+
   const updateField = (field, value) => {
     setFormData((current) => ({ ...current, [field]: value }));
   };
@@ -213,8 +386,9 @@ export default function DeliveryNotes() {
                       <td className="py-3 pr-3">{note.quotationNumber}</td>
                       <td className="py-3 pr-3">{dateInputValue(note.date)}</td>
                       <td className="py-3">
-                        <div className="flex gap-3">
+                        <div className="flex flex-wrap gap-3">
                           <button type="button" onClick={() => editNote(note)} className="font-medium text-blue-700">Edit</button>
+                          <button type="button" onClick={() => downloadDeliveryNotePdf(note)} className="font-medium text-green-700">Download PDF</button>
                           <button type="button" onClick={() => deleteNote(note)} className="font-medium text-red-700">Delete</button>
                         </div>
                       </td>
@@ -300,9 +474,14 @@ export default function DeliveryNotes() {
           </label>
 
           {message && <p className="text-sm text-blue-800" role="status">{message}</p>}
-          <button type="submit" disabled={isSaving} className="rounded-md bg-gray-900 px-5 py-3 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60">
-            {isSaving ? "Saving…" : editingId ? "Save delivery note" : "Create delivery note"}
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" disabled={isSaving} className="rounded-md bg-gray-900 px-5 py-3 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60">
+              {isSaving ? "Saving…" : editingId ? "Save delivery note" : "Create delivery note"}
+            </button>
+            <button type="button" onClick={downloadCurrentNote} className="rounded-md border border-blue-700 px-5 py-3 text-sm font-semibold text-blue-800 hover:bg-blue-50">
+              Download PDF
+            </button>
+          </div>
         </form>
       </div>
     </div>
