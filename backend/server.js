@@ -4,6 +4,8 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const itemRoutes = require("./routes/itemRoutes");
+const quotationRoutes = require("./routes/quotationRoutes");
+const deliveryNoteRoutes = require("./routes/deliveryNoteRoutes");
 
 const app = express();
 
@@ -36,6 +38,8 @@ app.get("/api/health", (req, res) => {
 
 // Routes
 app.use("/api/items", itemRoutes);
+app.use("/api/quotations", quotationRoutes);
+app.use("/api/delivery-notes", deliveryNoteRoutes);
 
 // MongoDB connection
 mongoose.connect(process.env.MONGO_URI, {

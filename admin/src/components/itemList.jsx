@@ -5,13 +5,43 @@ import { Link } from "react-router-dom";
 function ItemList() {
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState("");
+  const [loadError, setLoadError] = useState("");
   const backendURL = import.meta.env.VITE_BACKEND_URL;
 
   useEffect(() => {
-    axios.get(`${backendURL}?search=${search}`)
-      .then(res => setCategories(res.data))
-      .catch(err => console.error(err));
-  }, [search]);
+    let active = true;
+
+    if (!backendURL) {
+      setCategories([]);
+      setLoadError("The items API URL is not configured.");
+      return () => {
+        active = false;
+      };
+    }
+
+    setLoadError("");
+    axios.get(backendURL, { params: { search } })
+      .then(({ data }) => {
+        const categoryList = Array.isArray(data) ? data : data?.categories;
+        if (
+          !Array.isArray(categoryList) ||
+          categoryList.some((category) => !category || !Array.isArray(category.items))
+        ) {
+          throw new Error("The items API returned an unexpected response. Expected a category list.");
+        }
+        if (active) setCategories(categoryList);
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Could not load items:", error);
+        setCategories([]);
+        setLoadError(error.message || "Could not load items.");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [backendURL, search]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 py-6 sm:py-8">
@@ -40,7 +70,12 @@ function ItemList() {
         </div>
 
         {/* Categories and Items */}
-        {categories.map(cat => (
+        {loadError && (
+          <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+            {loadError}
+          </p>
+        )}
+        {!loadError && categories.map(cat => (
           <div key={cat.category} className="mb-8 sm:mb-12">
             <h2 className="text-lg sm:text-2xl md:text-3xl font-bold mb-4 sm:mb-6 text-blue-900 border-b-2 border-blue-300 pb-2 sm:pb-3">
               {cat.category}
@@ -109,7 +144,7 @@ function ItemList() {
         ))}
 
         {/* Empty State */}
-        {categories.length === 0 && (
+        {!loadError && categories.length === 0 && (
           <div className="flex items-center justify-center py-12 sm:py-16 md:py-20">
             <div className="bg-white rounded-2xl shadow-lg p-6 sm:p-8 md:p-12 max-w-md w-full mx-auto text-center">
               <div className="w-16 h-16 sm:w-20 sm:h-20 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4 sm:mb-6">
